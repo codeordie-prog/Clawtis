@@ -5,6 +5,7 @@
 export type QutisClientConfig = {
   apiUrl?: string;
   apiKey?: string;
+  requestTimeoutSeconds?: number;
 };
 
 export type AgentTurnCreateBody = {
@@ -41,6 +42,8 @@ export type AgentTurnStatusResponse = {
   error?: string | null;
 };
 
+export const DEFAULT_REQUEST_TIMEOUT_SECONDS = 30;
+
 export class QutisApiError extends Error {
   readonly status: number;
   readonly body: string;
@@ -53,21 +56,41 @@ export class QutisApiError extends Error {
   }
 }
 
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+
+/**
+ * Resolve and validate config. apiUrl is required (no hidden default) and must
+ * use https, except plain http to a loopback host for local development.
+ */
 export function resolveQutisConfig(
   config: QutisClientConfig,
-): { apiUrl: string; apiKey: string } {
-  const apiUrl = (
-    config.apiUrl ??
-    process.env.QUTIS_API_URL ??
-    "https://dermascan-api-staging-plivf742uq-ew.a.run.app"
-  )
-    .trim()
-    .replace(/\/$/, "");
+): { apiUrl: string; apiKey: string; requestTimeoutMs: number } {
+  const rawUrl = (config.apiUrl ?? process.env.QUTIS_API_URL ?? "").trim();
+  if (!rawUrl) {
+    throw new Error(
+      "Qutis apiUrl is not configured. Set plugins.entries.clawtis.config.apiUrl or QUTIS_API_URL.",
+    );
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error(`Qutis apiUrl is not a valid URL: ${rawUrl}`);
+  }
+  const isLoopback = LOOPBACK_HOSTS.has(parsed.hostname);
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLoopback)) {
+    throw new Error(
+      "Qutis apiUrl must use https (plain http is only allowed for localhost).",
+    );
+  }
+  const apiUrl = rawUrl.replace(/\/+$/, "");
   const apiKey = (config.apiKey ?? process.env.QUTIS_AGENT_API_KEY ?? "").trim();
-  return { apiUrl, apiKey };
+  const seconds = config.requestTimeoutSeconds ?? DEFAULT_REQUEST_TIMEOUT_SECONDS;
+  const requestTimeoutMs = Math.min(300, Math.max(1, seconds)) * 1000;
+  return { apiUrl, apiKey, requestTimeoutMs };
 }
 
-function authHeaders(apiKey: string): HeadersInit {
+function authHeaders(apiKey: string): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: "application/json",
   };
@@ -77,17 +100,33 @@ function authHeaders(apiKey: string): HeadersInit {
   return headers;
 }
 
-export async function qutisHealth(
-  config: QutisClientConfig,
-  signal?: AbortSignal,
-): Promise<{ status: string }> {
-  const { apiUrl } = resolveQutisConfig(config);
-  const res = await fetch(`${apiUrl}/health`, { signal });
+/** Combine the caller's cancellation signal with a per-request timeout. */
+function requestSignal(timeoutMs: number, signal?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
+async function readJson<T>(res: Response): Promise<T> {
   const text = await res.text();
   if (!res.ok) {
     throw new QutisApiError(res.status, text);
   }
-  return JSON.parse(text) as { status: string };
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new QutisApiError(res.status, `Expected JSON but got: ${text}`);
+  }
+}
+
+export async function qutisHealth(
+  config: QutisClientConfig,
+  signal?: AbortSignal,
+): Promise<{ status: string }> {
+  const { apiUrl, requestTimeoutMs } = resolveQutisConfig(config);
+  const res = await fetch(`${apiUrl}/health`, {
+    signal: requestSignal(requestTimeoutMs, signal),
+  });
+  return readJson<{ status: string }>(res);
 }
 
 export async function qutisCreateTurn(
@@ -95,7 +134,7 @@ export async function qutisCreateTurn(
   body: AgentTurnCreateBody,
   signal?: AbortSignal,
 ): Promise<AgentTurnCreateResponse> {
-  const { apiUrl, apiKey } = resolveQutisConfig(config);
+  const { apiUrl, apiKey, requestTimeoutMs } = resolveQutisConfig(config);
   const res = await fetch(`${apiUrl}/v1/agents/turns`, {
     method: "POST",
     headers: {
@@ -106,13 +145,9 @@ export async function qutisCreateTurn(
       ...body,
       source: body.source ?? "clawtis",
     }),
-    signal,
+    signal: requestSignal(requestTimeoutMs, signal),
   });
-  const text = await res.text();
-  if (!res.ok) {
-    throw new QutisApiError(res.status, text);
-  }
-  return JSON.parse(text) as AgentTurnCreateResponse;
+  return readJson<AgentTurnCreateResponse>(res);
 }
 
 export async function qutisGetTurn(
@@ -120,17 +155,13 @@ export async function qutisGetTurn(
   requestId: string,
   signal?: AbortSignal,
 ): Promise<AgentTurnStatusResponse> {
-  const { apiUrl, apiKey } = resolveQutisConfig(config);
+  const { apiUrl, apiKey, requestTimeoutMs } = resolveQutisConfig(config);
   const rid = encodeURIComponent(requestId.trim());
   const res = await fetch(`${apiUrl}/v1/agents/turns/${rid}`, {
     headers: authHeaders(apiKey),
-    signal,
+    signal: requestSignal(requestTimeoutMs, signal),
   });
-  const text = await res.text();
-  if (!res.ok) {
-    throw new QutisApiError(res.status, text);
-  }
-  return JSON.parse(text) as AgentTurnStatusResponse;
+  return readJson<AgentTurnStatusResponse>(res);
 }
 
 export async function qutisWaitForTurn(
@@ -144,7 +175,7 @@ export async function qutisWaitForTurn(
 ): Promise<AgentTurnStatusResponse> {
   const pollIntervalMs = options.pollIntervalMs ?? 2000;
   const timeoutMs = options.timeoutMs ?? 180_000;
-  const started = Date.now();
+  const deadline = Date.now() + timeoutMs;
 
   for (;;) {
     options.signal?.throwIfAborted();
@@ -152,10 +183,11 @@ export async function qutisWaitForTurn(
     if (status.status === "done" || status.status === "failed") {
       return status;
     }
-    if (Date.now() - started >= timeoutMs) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
       return { ...status, error: status.error ?? "poll timeout" };
     }
-    await sleep(pollIntervalMs, options.signal);
+    await sleep(Math.min(pollIntervalMs, remaining), options.signal);
   }
 }
 

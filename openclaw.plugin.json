@@ -2,7 +2,7 @@
   "id": "clawtis",
   "name": "Clawtis",
   "description": "Talk to Qutis (dermatology orchestrator) via the Agent API: enqueue turns and poll replies.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "configSchema": {
     "type": "object",
     "properties": {
@@ -24,6 +24,20 @@
         "minimum": 1,
         "maximum": 60,
         "default": 2
+      },
+      "requestTimeoutSeconds": {
+        "type": "integer",
+        "description": "Timeout for each HTTP request to the Qutis API.",
+        "minimum": 1,
+        "maximum": 300,
+        "default": 30
+      },
+      "allowedImageDirs": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Directories image_path may read from. Defaults to the gateway media folders (or QUTIS_IMAGE_DIRS)."
       }
     },
     "additionalProperties": false

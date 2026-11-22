@@ -2,6 +2,7 @@ import { defineToolPlugin } from "openclaw/plugin-sdk/tool-plugin";
 import { Type } from "typebox";
 
 import {
+  defaultAllowedImageDirs,
   loadImageFromPath,
   normalizeInlineImage,
 } from "./image-attach.js";
@@ -63,6 +64,20 @@ const configSchema = Type.Object(
         default: 2,
       }),
     ),
+    requestTimeoutSeconds: Type.Optional(
+      Type.Integer({
+        description: "Timeout for each HTTP request to the Qutis API.",
+        minimum: 1,
+        maximum: 300,
+        default: 30,
+      }),
+    ),
+    allowedImageDirs: Type.Optional(
+      Type.Array(Type.String(), {
+        description:
+          "Directories image_path may read from. Defaults to the gateway media folders (or QUTIS_IMAGE_DIRS).",
+      }),
+    ),
   },
   { additionalProperties: false },
 );
@@ -70,6 +85,7 @@ const configSchema = Type.Object(
 type PluginConfig = QutisClientConfig & {
   defaultClientId?: string;
   defaultPollIntervalSeconds?: number;
+  allowedImageDirs?: string[];
 };
 
 type SendParams = {
@@ -84,7 +100,10 @@ type SendParams = {
   poll_interval_seconds?: number;
 };
 
-async function buildTurnBody(params: SendParams): Promise<AgentTurnCreateBody> {
+async function buildTurnBody(
+  params: SendParams,
+  config: PluginConfig,
+): Promise<AgentTurnCreateBody> {
   const text = params.text?.trim() || undefined;
   let image_base64: string | undefined;
   let image_mime_type: string | undefined;
@@ -96,6 +115,9 @@ async function buildTurnBody(params: SendParams): Promise<AgentTurnCreateBody> {
     const prepared = await loadImageFromPath(
       params.image_path,
       params.image_mime_type,
+      config.allowedImageDirs?.length
+        ? config.allowedImageDirs
+        : defaultAllowedImageDirs(),
     );
     image_base64 = prepared.image_base64;
     image_mime_type = prepared.image_mime_type;
@@ -180,7 +202,7 @@ export default defineToolPlugin({
           image_path: Type.Optional(
             Type.String({
               description:
-                "Absolute path to JPEG/PNG/GIF/WebP on the gateway machine (e.g. chat attachment path).",
+                "Absolute path to a JPEG/PNG/GIF/WebP chat attachment inside the gateway media folder. Other paths are rejected.",
             }),
           ),
           image_base64: Type.Optional(
@@ -237,7 +259,7 @@ export default defineToolPlugin({
             "client_id is required (pass it or set defaultClientId in plugin config)",
           );
         }
-        const partial = await buildTurnBody(params);
+        const partial = await buildTurnBody(params, cfg);
         const created = await qutisCreateTurn(
           config,
           {
@@ -285,9 +307,12 @@ export default defineToolPlugin({
       async execute({ request_id }, config, context) {
         context.signal?.throwIfAborted();
         const turn = await qutisGetTurn(config, request_id, context.signal);
+        const intervalSec = Math.round(
+          pollIntervalMs(config as PluginConfig) / 1000,
+        );
         const extra =
           turn.status === "queued" || turn.status === "running"
-            ? { next_action: waitHint(turn.request_id, 2) }
+            ? { next_action: waitHint(turn.request_id, intervalSec) }
             : undefined;
         return toTurnToolResult(turn, extra);
       },

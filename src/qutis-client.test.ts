@@ -20,6 +20,48 @@ describe("resolveQutisConfig", () => {
   });
 });
 
+describe("resolveQutisConfig validation", () => {
+  afterEach(() => {
+    delete process.env.QUTIS_API_URL;
+  });
+
+  it("requires apiUrl", () => {
+    expect(() => resolveQutisConfig({})).toThrow(/not configured/);
+  });
+
+  it("rejects plain http to a remote host", () => {
+    expect(() => resolveQutisConfig({ apiUrl: "http://example.com" })).toThrow(
+      /must use https/,
+    );
+  });
+
+  it("allows https and http localhost", () => {
+    expect(resolveQutisConfig({ apiUrl: "https://example.com/" }).apiUrl).toBe(
+      "https://example.com",
+    );
+    expect(resolveQutisConfig({ apiUrl: "http://127.0.0.1:8000" }).apiUrl).toBe(
+      "http://127.0.0.1:8000",
+    );
+  });
+});
+
+describe("non-JSON responses", () => {
+  it("raises a QutisApiError", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () => "<html>proxy error</html>",
+      }),
+    );
+    await expect(qutisHealth({ apiUrl: "https://example.com" })).rejects.toThrow(
+      /Expected JSON/,
+    );
+    vi.unstubAllGlobals();
+  });
+});
+
 describe("qutisHealth", () => {
   it("parses ok response", async () => {
     const fetchMock = vi.fn().mockResolvedValue({
@@ -33,7 +75,7 @@ describe("qutisHealth", () => {
     expect(result.status).toBe("ok");
     expect(fetchMock).toHaveBeenCalledWith(
       "http://127.0.0.1:8000/health",
-      expect.objectContaining({ signal: undefined }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
 
     vi.unstubAllGlobals();
