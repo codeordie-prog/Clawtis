@@ -1,0 +1,42 @@
+{
+  "id": "clawtis",
+  "name": "Clawtis",
+  "description": "Talk to Qutis (dermatology orchestrator) via the Agent API: enqueue turns and poll replies.",
+  "version": "0.2.0",
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "apiUrl": {
+        "type": "string",
+        "description": "Qutis API base URL (no trailing slash). Falls back to QUTIS_API_URL."
+      },
+      "apiKey": {
+        "type": "string",
+        "description": "Bearer token for /v1/agents/*. Falls back to QUTIS_AGENT_API_KEY."
+      },
+      "defaultClientId": {
+        "type": "string",
+        "description": "Default client_id when a tool omits it, e.g. openclaw:default"
+      },
+      "defaultPollIntervalSeconds": {
+        "type": "integer",
+        "description": "Default seconds between polls when waiting for Qutis.",
+        "minimum": 1,
+        "maximum": 60,
+        "default": 2
+      }
+    },
+    "additionalProperties": false
+  },
+  "activation": {
+    "onStartup": true
+  },
+  "contracts": {
+    "tools": [
+      "qutis_health",
+      "qutis_send_message",
+      "qutis_get_turn",
+      "qutis_wait_for_turn"
+    ]
+  }
+}

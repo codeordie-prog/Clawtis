@@ -1,0 +1,48 @@
+{
+  "name": "@codeordie-prog/clawtis",
+  "version": "0.2.0",
+  "description": "OpenClaw tool plugin for the Qutis Agent API (dermatology orchestrator)",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/codeordie-prog/clawtis.git"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run",
+    "plugin:build": "npm run build && openclaw plugins build --entry ./dist/index.js",
+    "plugin:validate": "npm run plugin:build && openclaw plugins validate --entry ./dist/index.js"
+  },
+  "files": [
+    "dist/**",
+    "openclaw.plugin.json",
+    "README.md",
+    "clawts.jpeg",
+    "LICENSE"
+  ],
+  "openclaw": {
+    "extensions": [
+      "./dist/index.js"
+    ],
+    "compat": {
+      "pluginApi": ">=2026.11.5"
+    },
+    "build": {
+      "openclawVersion": "2026.11.5"
+    }
+  },
+  "dependencies": {
+    "typebox": "^1.0.36"
+  },
+  "peerDependencies": {
+    "openclaw": ">=2026.5.17"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
