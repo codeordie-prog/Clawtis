@@ -4,7 +4,15 @@
 
 OpenClaw **tool plugin** for the [Qutis Agent API](https://github.com/codeordie-prog/Nova): enqueue dermatology orchestrator turns on `channel=web` and poll assistant replies.
 
-MIT licensed. HTTP only — no Nova code inside this repo.
+MIT licensed. HTTP only — no Qutis AI backend code in this repository.
+
+## Qutis AI source code
+
+**Clawtis** is the OpenClaw tool plugin only (HTTP client + tools). The **Qutis AI** stack — Agent API, workers, dermatology orchestrator, billing, and OpenAPI contract — is maintained in the **Nova** monorepo:
+
+**[https://github.com/codeordie-prog/Nova](https://github.com/codeordie-prog/Nova)**
+
+Use Nova when you need to run or develop the Qutis backend locally, read `openapi/qutis-agent.yaml`, or deploy your own API instance. Point this plugin’s `apiUrl` at that server (or at the hosted staging URL below).
 
 ## Tools
 
