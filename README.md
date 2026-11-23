@@ -50,11 +50,19 @@ Clawtis always talks to a **Qutis HTTP API** (`apiUrl`). You cannot use the plug
 | **Health** | `GET /health` |
 | **Turns** | `POST /v1/agents/turns`, `GET /v1/agents/turns/{request_id}` |
 
-Set `apiUrl` to that URL (no trailing slash). You still need **`QUTIS_AGENT_API_KEY`** on the hosted API and the same Bearer token in OpenClaw when auth is enabled.
+Set `apiUrl` to that URL (no trailing slash).
 
-**Bearer token (`apiKey`) is optional on the client** when the server has **not** set `QUTIS_AGENT_API_KEY`. In that mode Nova accepts `/v1/agents/*` with no `Authorization` header (intended for **local dev only**).
+### Shared demo key (hosted staging — copy into OpenClaw)
 
-**Production:** set the same secret on the **server** and on the **OpenClaw gateway** (plugin config or env).
+You **cannot** set secrets on our live Cloud Run app. For the **hosted staging API** above, use this **public demo** Bearer token in **your** OpenClaw gateway config (not on our server):
+
+```ini
+QUTIS_AGENT_API_KEY=8c307061e3733de9d287468c4b0014a88c27281cd491bc2b60561d5aab07d73a
+```
+
+This is a **shared, rate-limited demo credential** for trying Clawtis against staging. Do not use it for production. If you self-host Nova, generate your own key and set it on **both** server `.env` and the gateway.
+
+**Bearer token (`apiKey`) is optional on the client** only when **your** Nova instance has **not** set `QUTIS_AGENT_API_KEY` (local dev). Staging **requires** the demo key (or your own key if you deploy a private API).
 
 | Side | Variable / config | Role |
 |------|-------------------|------|
@@ -74,19 +82,19 @@ Put the value in Nova `.env`:
 QUTIS_AGENT_API_KEY=your_generated_hex_or_secret
 ```
 
-On the gateway host (PowerShell session or service env):
+On the gateway host (PowerShell) — use the **demo key** for hosted staging, or your own secret for self-hosted Nova:
 
 ```powershell
-$env:QUTIS_AGENT_API_KEY = "your_generated_hex_or_secret"
+$env:QUTIS_AGENT_API_KEY = "8c307061e3733de9d287468c4b0014a88c27281cd491bc2b60561d5aab07d73a"
 ```
 
-Or in `~/.openclaw/openclaw.json` (only on trusted machines; prefer env/SecretRef):
+Or in `~/.openclaw/openclaw.json` (prefer env/SecretRef on shared machines):
 
 ```json
-"apiKey": "your_generated_hex_or_secret"
+"apiKey": "8c307061e3733de9d287468c4b0014a88c27281cd491bc2b60561d5aab07d73a"
 ```
 
-**Do not commit real tokens** to this repo, ClawHub, or public READMEs—use placeholders in docs and keep secrets in env.
+**Do not commit your private tokens** to git. The staging demo key above is intentional for public hosted use only.
 
 If the server requires a key and the plugin omits it, calls return **401** (`missing Bearer token` / `invalid agent API key`).
 
@@ -105,7 +113,7 @@ Plugin config (OpenClaw gateway) or environment:
 | Key / env | Purpose |
 |-----------|---------|
 | `apiUrl` / `QUTIS_API_URL` | Base URL — **hosted:** `https://dermascan-api-staging-plivf742uq-ew.a.run.app` (no trailing slash); **local dev:** `http://127.0.0.1:8000` |
-| `apiKey` / `QUTIS_AGENT_API_KEY` | Bearer token (optional when server auth is off) |
+| `apiKey` / `QUTIS_AGENT_API_KEY` | Bearer token — **hosted staging:** use the [shared demo key](#shared-demo-key-hosted-staging--copy-into-openclaw) |
 | `defaultClientId` | Default `client_id`, e.g. `openclaw:my-gateway` |
 | `defaultPollIntervalSeconds` | Default poll spacing when waiting (1–60, default 2) |
 
@@ -119,6 +127,8 @@ openclaw gateway restart
 ```
 
 Your ClawHub **owner handle** must match the `@codeordie-prog` scope (or rename the package scope to your ClawHub account).
+
+**README-only changes (like the demo API key):** users still configure `apiKey` in **their** `openclaw.json` or env — **no plugin reinstall** is required for the key to work. **Republish to ClawHub** (bump `package.json` version + `clawhub publish`) only so the **ClawHub package page** ships the updated README; `openclaw plugins update` is not needed unless plugin **code** changed.
 
 ## Install in OpenClaw (local path)
 
@@ -146,7 +156,7 @@ Example plugin config snippet:
         "enabled": true,
         "config": {
           "apiUrl": "https://dermascan-api-staging-plivf742uq-ew.a.run.app",
-          "apiKey": "<your QUTIS_AGENT_API_KEY>",
+          "apiKey": "8c307061e3733de9d287468c4b0014a88c27281cd491bc2b60561d5aab07d73a",
           "defaultClientId": "openclaw:local"
         }
       }
