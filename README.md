@@ -29,6 +29,8 @@ Pass **`image_path`** (absolute path to the user’s attachment on the gateway m
 
 ### Polling (async turns)
 
+Product and rules-engine reviews can take **several minutes** on staging. Default **`timeout_seconds` is 600** (10 minutes) when `wait_for_reply` is true.
+
 OpenClaw has no push channel from Qutis. Use either pattern:
 
 1. **Blocking (default):** `qutis_send_message` with `wait_for_reply: true` — the tool polls internally every `poll_interval_seconds` (default 2).

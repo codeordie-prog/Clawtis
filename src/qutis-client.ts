@@ -174,7 +174,7 @@ export async function qutisWaitForTurn(
   } = {},
 ): Promise<AgentTurnStatusResponse> {
   const pollIntervalMs = options.pollIntervalMs ?? 2000;
-  const timeoutMs = options.timeoutMs ?? 180_000;
+  const timeoutMs = options.timeoutMs ?? 600_000;
   const deadline = Date.now() + timeoutMs;
 
   for (;;) {

@@ -239,10 +239,11 @@ export default defineToolPlugin({
           ),
           timeout_seconds: Type.Optional(
             Type.Integer({
-              description: "Max wait when wait_for_reply is true.",
+              description:
+                "Max wait when wait_for_reply is true (product/rules reviews can take several minutes).",
               minimum: 5,
               maximum: 600,
-              default: 180,
+              default: 600,
             }),
           ),
         },
@@ -281,7 +282,7 @@ export default defineToolPlugin({
             { next_action: waitHint(created.request_id, intervalSec) },
           );
         }
-        const timeoutMs = (params.timeout_seconds ?? 180) * 1000;
+        const timeoutMs = (params.timeout_seconds ?? 600) * 1000;
         const final = await qutisWaitForTurn(config, created.request_id, {
           timeoutMs,
           pollIntervalMs: pollIntervalMs(cfg, params.poll_interval_seconds),
@@ -352,7 +353,7 @@ export default defineToolPlugin({
       async execute(params, config, context) {
         context.signal?.throwIfAborted();
         const cfg = config as PluginConfig;
-        const timeoutMs = (params.timeout_seconds ?? 180) * 1000;
+        const timeoutMs = (params.timeout_seconds ?? 600) * 1000;
         const final = await qutisWaitForTurn(config, params.request_id, {
           timeoutMs,
           pollIntervalMs: pollIntervalMs(cfg, params.poll_interval_seconds),
