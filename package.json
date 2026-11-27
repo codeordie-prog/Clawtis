@@ -1,6 +1,6 @@
 {
   "name": "@codeordie-prog/clawtis",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "OpenClaw tool plugin for the Qutis Agent API (dermatology orchestrator)",
   "type": "module",
   "license": "MIT",

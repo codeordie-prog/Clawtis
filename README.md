@@ -114,12 +114,91 @@ Plugin config (OpenClaw gateway) or environment:
 
 | Key / env | Purpose |
 |-----------|---------|
-| `apiUrl` / `QUTIS_API_URL` | Base URL — **hosted:** `https://dermascan-api-staging-plivf742uq-ew.a.run.app` (no trailing slash); **local dev:** `http://127.0.0.1:8000` |
+| `apiUrl` / `QUTIS_API_URL` | Base URL — **hosted:** `https://dermascan-api-staging-plivf742uq-ew.a.run.app` (no trailing slash); **local Nova:** `http://127.0.0.1:8088` |
 | `apiKey` / `QUTIS_AGENT_API_KEY` | Bearer token — **hosted staging:** use the [shared demo key](#shared-demo-key-hosted-staging--copy-into-openclaw) |
 | `defaultClientId` | Default `client_id`, e.g. `openclaw:my-gateway` |
 | `defaultPollIntervalSeconds` | Default poll spacing when waiting (1–60, default 2) |
 
 Pass `client_id` per message when multiple humans share one gateway.
+
+## OpenClaw agent setup (recommended)
+
+Clawtis only provides **tools** (`qutis_send_message`, etc.). Your **OpenClaw agent** must know *when* to call them and *what context* to send. Without that, the model may chat about skincare without hitting the API, or Qutis will re-ask intake questions every time.
+
+### When to use Qutis
+
+Teach the agent (system prompt, workspace rules, or a [skill](https://docs.openclaw.ai/skills/)) to call Qutis for:
+
+- **Product safety / ingredient reviews** (text product name, or label photo via `image_path`)
+- **Skin concerns** (description + optional skin photo)
+- **Follow-ups** on an in-progress Qutis review (reuse `case_id` from the last tool result)
+
+Do **not** use Qutis for generic chit-chat, non-dermatology medical emergencies, or diagnoses the user did not ask to run through Qutis.
+
+Example instruction block (paste into your agent’s instructions or `~/.openclaw/workspace` rules file):
+
+```markdown
+## Qutis (dermatology API)
+
+Use the Clawtis tools for product ingredient safety checks and skin reviews — not your own guesswork.
+
+1. Call `qutis_health` if unsure the API is reachable.
+2. For a new review, call `qutis_send_message` with `wait_for_reply: true` (product reviews can take several minutes; default timeout is 600s).
+3. Put the user’s request in `text`. If you have a saved skin profile (below), prepend it on the **first** message of a new case so Qutis can skip repeat questions.
+4. After each successful call, save `case_id` from the tool result and pass the same `case_id` on follow-up turns in **this** conversation. Start a **new** case (omit `case_id`) only when the user clearly starts an unrelated review.
+5. For label photos, use `image_path` (gateway media path) or `image_base64` plus a short caption in `text`.
+6. If status stays `running` after a long product review, use `qutis_wait_for_turn` with the same `request_id` instead of sending duplicate product requests.
+```
+
+### Save a skin profile in OpenClaw (so Qutis asks less)
+
+Qutis intake cares about **age**, **allergies / sensitivities**, **current products**, **current medications**, and **pregnancy / breastfeeding** (reproductive status). The plugin does not store these; your OpenClaw **memory / workspace** should.
+
+Create a small profile doc the agent reads every session, e.g. `~/.openclaw/workspace/qutis-profile.md` (path must match your agent `workspace`):
+
+```markdown
+# Qutis skin profile (for qutis_send_message only)
+
+Include this block at the top of the first `text` when starting a **new** Qutis case unless the user says something changed.
+
+- Age: 32
+- Allergies / sensitivities: fragrance, lanolin
+- Current products: CeraVe Hydrating Cleanser, SPF 50 mineral sunscreen
+- Current medications: none (or list Rx topicals)
+- Pregnancy / breastfeeding: not pregnant, not breastfeeding
+- Skin type / goals: sensitive, oily T-zone; avoid heavy oils
+
+When the user updates any item, edit this file and mention the change in the next Qutis message.
+```
+
+On each new review, the agent should send something like:
+
+```text
+User skin profile:
+Age 32; not pregnant or breastfeeding; allergies: fragrance, lanolin; current products: CeraVe cleanser, mineral SPF; no Rx meds.
+
+Request: text-only ingredient safety review for [product name]. Skip skin photo — generic check is fine.
+```
+
+Qutis merges this into intake on the server; you do not need separate plugin fields.
+
+### Per-person identity on shared gateways
+
+| Setting | Why |
+|---------|-----|
+| Unique `defaultClientId` per human | Billing + intake are keyed by `client_id` (e.g. `openclaw:kelvin`, not everyone on `openclaw:local`). |
+| Unique profile file per human | Optional `qutis-profile-kelvin.md` if several people share one gateway. |
+| Stable `case_id` within one thread | Multi-turn product flow; different products in the same chat can share a case (Qutis dedupes per product). |
+| New case when user says “start over” | Omit `case_id` on the next `qutis_send_message`. |
+
+### Staging vs local API
+
+| Environment | `apiUrl` |
+|-------------|----------|
+| Hosted staging | `https://dermascan-api-staging-plivf742uq-ew.a.run.app` |
+| Local Nova | `http://127.0.0.1:8088` (or your uvicorn port) |
+
+After editing `~/.openclaw/openclaw.json`, run `openclaw gateway restart`.
 
 ## Install from ClawHub (after publish)
 
