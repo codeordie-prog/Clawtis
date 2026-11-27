@@ -2,7 +2,7 @@
   "id": "clawtis",
   "name": "Clawtis",
   "description": "Talk to Qutis (dermatology orchestrator) via the Agent API: enqueue turns and poll replies.",
-  "version": "0.2.1",
+  "version": "0.2.5",
   "configSchema": {
     "type": "object",
     "properties": {
