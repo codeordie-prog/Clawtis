@@ -191,14 +191,70 @@ Qutis merges this into intake on the server; you do not need separate plugin fie
 | Stable `case_id` within one thread | Multi-turn product flow; different products in the same chat can share a case (Qutis dedupes per product). |
 | New case when user says “start over” | Omit `case_id` on the next `qutis_send_message`. |
 
-### Staging vs local API
+### Hosted staging vs self-hosted Qutis
 
-| Environment | `apiUrl` |
-|-------------|----------|
-| Hosted staging | `https://dermascan-api-staging-plivf742uq-ew.a.run.app` |
-| Local Nova | `http://127.0.0.1:8088` (or your uvicorn port) |
+Clawtis always calls **your** configured `apiUrl`. OpenClaw does **not** talk to Qutis until that URL and (when required) `apiKey` match the server you intend to use.
 
-After editing `~/.openclaw/openclaw.json`, run `openclaw gateway restart`.
+| | Hosted staging (demo) | Self-hosted Nova (your machine or VPS) |
+|--|-------------------------|----------------------------------------|
+| **`apiUrl`** | `https://dermascan-api-staging-plivf742uq-ew.a.run.app` | `http://127.0.0.1:8088` on the same PC, or `https://your-domain.com` (no trailing slash) |
+| **`apiKey`** | [Shared demo key](#shared-demo-key-hosted-staging--copy-into-openclaw) | **Same value** as `QUTIS_AGENT_API_KEY` in **your** Nova `.env` |
+| **Workers** | Qutis Cloud Run (not your `do_work.py`) | You run Redis, API (uvicorn), and `do_work.py` — see [Nova README](https://github.com/codeordie-prog/Nova) |
+
+If you self-host but leave `apiUrl` on staging, local `do_work` will never see traffic. Point OpenClaw at **your** API when debugging your own stack.
+
+#### Self-hosted: openclaw.json
+
+1. **On the Qutis server** (Nova repo), set a secret in `.env`:
+
+   ```bash
+   openssl rand -hex 32
+   ```
+
+   ```ini
+   QUTIS_AGENT_API_KEY=your_generated_hex_or_secret
+   ```
+
+2. **Start Qutis** (typical dev): local stack + `uvicorn` on port **8088** + `python dermascan/scripts/do_work.py`. Confirm `GET http://127.0.0.1:8088/health` returns ok.
+
+3. **On the OpenClaw gateway host**, edit **`~/.openclaw/openclaw.json`** (Windows: `C:\Users\<you>\.openclaw\openclaw.json`) under `plugins.entries.clawtis`:
+
+   ```json
+   "clawtis": {
+     "enabled": true,
+     "config": {
+       "apiUrl": "http://127.0.0.1:8088",
+       "apiKey": "your_generated_hex_or_secret",
+       "defaultClientId": "openclaw:your-name"
+     }
+   }
+   ```
+
+   - **`apiUrl`** — base URL only (not `/v1/agents/...`).
+   - **`apiKey`** — must match Nova `QUTIS_AGENT_API_KEY`. If that env var is **empty** on the server (local-only), auth is off and you may omit `apiKey` (not recommended for internet-exposed APIs).
+   - **`defaultClientId`** — unique per person or gateway (e.g. `openclaw:kelvin`).
+
+4. **Prefer env for secrets** (avoid committing keys): set on the **gateway process** before start:
+
+   ```powershell
+   $env:QUTIS_AGENT_API_KEY = "your_generated_hex_or_secret"
+   ```
+
+   Then omit `apiKey` in JSON or use OpenClaw SecretRef if configured.
+
+5. **Apply config:**
+
+   ```bash
+   openclaw gateway restart
+   ```
+
+6. **Smoke test** in OpenClaw chat: `qutis_health`, then `qutis_send_message` with a short message.
+
+   | Symptom | Likely fix |
+   |---------|------------|
+   | `401` | `apiKey` mismatch or missing on gateway vs Nova `.env` |
+   | Connection refused | Wrong `apiUrl`, or API not running |
+   | `running` forever | Workers not running (`do_work.py`) or wrong `apiUrl` (still on staging) |
 
 ## Install from ClawHub (after publish)
 
@@ -227,21 +283,28 @@ openclaw plugins build --entry ./dist/index.js
 openclaw plugins validate --entry ./dist/index.js
 ```
 
-Example plugin config snippet:
+Example `plugins.entries.clawtis` — **staging**:
 
 ```json
 {
-  "plugins": {
-    "entries": {
-      "clawtis": {
-        "enabled": true,
-        "config": {
-          "apiUrl": "https://dermascan-api-staging-plivf742uq-ew.a.run.app",
-          "apiKey": "8c307061e3733de9d287468c4b0014a88c27281cd491bc2b60561d5aab07d73a",
-          "defaultClientId": "openclaw:local"
-        }
-      }
-    }
+  "enabled": true,
+  "config": {
+    "apiUrl": "https://dermascan-api-staging-plivf742uq-ew.a.run.app",
+    "apiKey": "8c307061e3733de9d287468c4b0014a88c27281cd491bc2b60561d5aab07d73a",
+    "defaultClientId": "openclaw:local"
+  }
+}
+```
+
+Example — **self-hosted** (same machine as Nova):
+
+```json
+{
+  "enabled": true,
+  "config": {
+    "apiUrl": "http://127.0.0.1:8088",
+    "apiKey": "YOUR_QUTIS_AGENT_API_KEY_FROM_NOVA_ENV",
+    "defaultClientId": "openclaw:your-name"
   }
 }
 ```
@@ -255,6 +318,7 @@ npm run plugin:validate
 
 ## Local smoke
 
-1. Start Nova: `uvicorn dermascan.backend.app.main:app` + `do_work.py`.
-2. Enable the plugin with your `.env` key.
-3. In OpenClaw, ask the agent to call `qutis_health`, then `qutis_send_message` with a short greeting.
+1. Start Nova: `poetry run uvicorn dermascan.backend.app.main:app --host 0.0.0.0 --port 8088` + `poetry run python dermascan/scripts/do_work.py`.
+2. Set matching `apiUrl` / `apiKey` in `~/.openclaw/openclaw.json` ([self-hosted steps](#self-hosted-openclawjson)).
+3. `openclaw gateway restart`.
+4. In OpenClaw, ask the agent to call `qutis_health`, then `qutis_send_message` with a short greeting.
